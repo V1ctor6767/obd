@@ -1,0 +1,50 @@
+# Projeto Xcode gerado pelo XcodeGen:  brew install xcodegen && xcodegen generate
+name: OBDScan
+options:
+  bundleIdPrefix: br.com.seunome
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+packages:
+  OBDCore:
+    path: Packages/OBDCore
+targets:
+  OBDScan:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/OBDScan
+    dependencies:
+      - package: OBDCore
+    info:
+      path: App/OBDScan/Info.plist
+      properties:
+        CFBundleDisplayName: OBD Classic
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+        NSBluetoothAlwaysUsageDescription: O app usa o Bluetooth para se comunicar com o adaptador OBD2 conectado ao veículo.
+        NSLocalNetworkUsageDescription: O app acessa a rede local para se comunicar com adaptadores OBD2 Wi-Fi.
+    settings:
+      base:
+        # Troque pelo seu identificador antes de assinar.
+        PRODUCT_BUNDLE_IDENTIFIER: br.com.seunome.obdscan
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+schemes:
+  OBDScan:
+    build:
+      targets:
+        OBDScan: all
+    run:
+      config: Debug
+    archive:
+      config: Release

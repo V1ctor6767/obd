@@ -1,0 +1,11 @@
+# Gerados pelo XcodeGen / Xcode / SwiftPM
+*.xcodeproj
+App/OBDScan/Info.plist
+build/
+DerivedData/
+.build/
+.swiftpm/
+Payload/
+*.ipa
+xcuserdata/
+.DS_Store

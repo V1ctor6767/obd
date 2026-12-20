@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  core-tests:
+    name: Testes do OBDCore
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testes unitários (ECU simulada, sem veículo)
+        run: swift test --package-path Packages/OBDCore
+
+  app:
+    name: Compilar o app e gerar IPA não assinado
+    runs-on: macos-15
+    needs: core-tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gerar o projeto Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Compilar para iPhone (sem assinatura)
+        run: |
+          xcodebuild -project OBDScan.xcodeproj -scheme OBDScan -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Empacotar IPA não assinado
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/OBDScan.app Payload/
+          zip -qr OBDScan-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OBDScan-unsigned-ipa
+          path: OBDScan-unsigned.ipa
