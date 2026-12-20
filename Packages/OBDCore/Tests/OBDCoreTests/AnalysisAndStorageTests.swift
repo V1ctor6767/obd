@@ -189,6 +189,13 @@ final class KnowledgeBaseTests: XCTestCase {
         XCTAssertEqual(DTCKnowledgeBase.info(for: DTC(code: "U0100")).system, "Rede de comunicação entre módulos")
     }
 
+    func testFanAndACPressureCodes() {
+        XCTAssertEqual(DTCKnowledgeBase.info(for: DTC(code: "P0532")).standardDescription,
+                       "Circuito do sensor de pressão do fluido refrigerante do ar-condicionado A — sinal baixo")
+        XCTAssertEqual(DTCKnowledgeBase.info(for: DTC(code: "P0695")).standardDescription,
+                       "Circuito de controle do eletroventilador 3 — sinal baixo")
+    }
+
     func testGeneratedCylinderCodes() {
         XCTAssertEqual(DTCKnowledgeBase.info(for: DTC(code: "P0303")).standardDescription, "Falha de combustão detectada — cilindro 3")
         XCTAssertEqual(DTCKnowledgeBase.info(for: DTC(code: "P0204")).standardDescription, "Circuito do injetor — cilindro 4")

@@ -229,6 +229,32 @@ public enum DTCKnowledgeBase {
                                     causes: ["Relé do eletroventilador com defeito", "Fusível queimado", "Falha no chicote", "Motor do eletroventilador com defeito"],
                                     components: ["Relé e fusível do eletroventilador", "Eletroventilador", "Chicote"],
                                     checks: ["Verificar fusível e relé.", "Acompanhar a temperatura do motor: sem eletroventilador o motor pode superaquecer em trânsito lento."])))
+        // Eletroventiladores (circuitos de controle)
+        for (code, fan, level) in [("P0691", 1, "baixo"), ("P0692", 1, "alto"), ("P0693", 2, "baixo"),
+                                   ("P0694", 2, "alto"), ("P0695", 3, "baixo"), ("P0696", 3, "alto")] {
+            list.append((code, Entry(description: "Circuito de controle do eletroventilador \(fan) — sinal \(level)",
+                                     system: "Arrefecimento — eletroventilador", severity: .moderate,
+                                     causes: ["Relé do eletroventilador com defeito ou ausente", "Fusível queimado", "Fio do comando do relé rompido ou em curto",
+                                              "Estágio do eletroventilador que não existe nesta versão do veículo (a central pode acusar o circuito mesmo assim)"],
+                                     components: ["Relé e fusível do eletroventilador", "Chicote de comando do relé", "Eletroventilador"],
+                                     checks: ["Verificar fusíveis e relés do eletroventilador.", wiring,
+                                              "Acompanhar a temperatura do motor e observar se o eletroventilador liga quando ela sobe.",
+                                              "Confirmar quantos estágios/velocidades de eletroventilador esta versão do veículo possui."])))
+        }
+
+        // Ar-condicionado — sensor de pressão do fluido refrigerante
+        for (code, description) in [("P0530", "Circuito do sensor de pressão do fluido refrigerante do ar-condicionado A"),
+                                    ("P0531", "Sensor de pressão do fluido refrigerante do ar-condicionado A — faixa ou desempenho"),
+                                    ("P0532", "Circuito do sensor de pressão do fluido refrigerante do ar-condicionado A — sinal baixo"),
+                                    ("P0533", "Circuito do sensor de pressão do fluido refrigerante do ar-condicionado A — sinal alto")] {
+            list.append((code, Entry(description: description, system: "Ar-condicionado — sensor de pressão", severity: .low,
+                                     causes: ["Sensor de pressão do ar-condicionado desconectado ou com defeito", "Fio de sinal ou de referência rompido ou em curto",
+                                              "Carga de fluido refrigerante fora do normal",
+                                              "Veículo sem ar-condicionado: a central pode acusar o circuito de um sensor que não está instalado"],
+                                     components: ["Sensor de pressão do ar-condicionado", "Chicote e conector do sensor"],
+                                     checks: ["Confirmar se o veículo tem ar-condicionado e se o sensor de pressão existe e está conectado.", wiring, supply])))
+        }
+
         list.append(sensorCircuit("P0500", "Sensor de velocidade do veículo A", system: "Velocidade do veículo", sensor: "sensor de velocidade",
                                   extraChecks: ["Comparar a velocidade lida pela ECU com a do velocímetro com o veículo em movimento."]))
         let idleCauses = ["Atuador de marcha lenta sujo ou com defeito", "Corpo de borboleta sujo", "Entrada falsa de ar", "Falha no chicote do atuador"]

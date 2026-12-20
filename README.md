@@ -7,12 +7,12 @@ Aplicativo iOS nativo (Swift + SwiftUI) que conversa com um adaptador OBD2 ELM32
 | Item | Situação |
 |---|---|
 | Código do núcleo, do app e dos testes | Escrito |
-| Compilação | **Ainda não feita.** O projeto foi escrito em Windows, onde não há compilador Swift para iOS. A primeira compilação (Mac ou GitHub Actions) pode apontar erros a corrigir. |
-| Testes automatizados | Escritos, **ainda não executados** (mesmo motivo). |
-| Teste com adaptador real | Não feito |
-| Compatibilidade com o Corsa Classic 2014 | **Não confirmada.** Depende do teste no veículo (roteiro abaixo). |
+| Compilação | Feita no GitHub Actions (macOS), que também gera o IPA não assinado. |
+| Testes automatizados | Rodam no GitHub Actions a cada envio. |
+| Teste com adaptador real | Feito com um adaptador BLE genérico, instalado por sideload. |
+| Compatibilidade com o Corsa Classic 2014 | **Parcialmente confirmada em um veículo** (Classic 2014 1.0, adaptador BLE genérico "OBDBLE"): conexão, protocolo ISO 14230-4 KWP2000 fast init, VIN, sensores e leitura de falhas funcionaram com a ignição ligada. A comunicação caía ao dar partida; a recuperação automática foi adicionada e ainda precisa ser confirmada no carro. |
 
-Nada neste repositório deve ser lido como "funciona no Corsa" até o roteiro de validação ser cumprido.
+O roteiro de validação abaixo ainda não foi cumprido por inteiro (falta, por exemplo, o teste prolongado com o motor em funcionamento).
 
 ## Arquitetura
 
@@ -70,7 +70,7 @@ O app **não presume** o protocolo. Sequência na conexão:
 3. se falhar, tenta um a um: KWP2000 fast init, KWP2000 5 baud, ISO 9141-2, CAN 11/500, CAN 29/500, CAN 11/250, CAN 29/250;
 4. `ATDPN` para registrar o protocolo encontrado, exibido na tela Conectar e salvo no perfil do veículo.
 
-A pesquisa feita não encontrou documentação confiável que confirme o protocolo ou o modelo da central do Classic 2014. O campo fica em branco até o veículo responder.
+A pesquisa feita não encontrou documentação confiável sobre o protocolo ou o modelo da central do Classic 2014. No veículo testado, a detecção automática encontrou ISO 14230-4 KWP2000 (fast init), ou seja, linha K. Nessa linha, a sessão com a central se perde com quedas de tensão (partida do motor) ou ao desligar a ignição; o app detecta as leituras seguidas sem resposta, fecha o protocolo (`ATPC`) e o reabre sem desconectar do adaptador. A tela "Registro da comunicação" mostra os comandos e respostas brutos para diagnóstico.
 
 ## PIDs implementados (serviço 01)
 
