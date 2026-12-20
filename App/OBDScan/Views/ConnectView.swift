@@ -70,7 +70,7 @@ private struct ConnectContent: View {
                 InfoRow(label: "Identificação", value: info.adapterVersion)
                 InfoRow(label: "Protocolo detectado", value: info.obdProtocol.displayName)
                 InfoRow(label: "Detecção", value: info.protocolAutoDetected ? "Automática pelo adaptador" : "Tentativa protocolo a protocolo")
-                InfoRow(label: "ECU", value: model.link.isConnected ? "Respondendo" : model.link.title)
+                InfoRow(label: "ECU", value: model.link.isConnected ? model.ecuState.label : model.link.title)
                 InfoRow(label: "Sensores suportados", value: "\(info.supportedPIDs.count)")
                 if model.link.isConnected {
                     HStack {
@@ -88,6 +88,11 @@ private struct ConnectContent: View {
                 if let voltage = model.adapterVoltage {
                     InfoRow(label: "Tensão no conector (adaptador)", value: String(format: "%.1f V", voltage))
                 }
+            }
+            NavigationLink {
+                CommunicationLogView()
+            } label: {
+                Label("Registro da comunicação", systemImage: "list.bullet.rectangle")
             }
             if model.info != nil || model.link.isBusy {
                 Button("Desconectar", role: .destructive) {

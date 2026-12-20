@@ -62,6 +62,7 @@ final class SimulatedELM327Transport: OBDTransport, @unchecked Sendable {
     private var _rawOverride: String?
     private var _failOpen = false
     private var _autoSearchFails = false
+    private var _sessionDown = false
     private var _log: [String] = []
     private var isOpen = false
     private var echo = true
@@ -100,6 +101,12 @@ final class SimulatedELM327Transport: OBDTransport, @unchecked Sendable {
     var autoSearchFails: Bool {
         get { lock.lock(); defer { lock.unlock() }; return _autoSearchFails }
         set { lock.lock(); _autoSearchFails = newValue; lock.unlock() }
+    }
+    /// Imita a sessão com a ECU encerrada (ex.: após a partida do motor): os pedidos
+    /// OBD recebem "NO DATA" até o adaptador fechar o protocolo (ATPC) e reiniciá-lo.
+    var sessionDown: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _sessionDown }
+        set { lock.lock(); _sessionDown = newValue; lock.unlock() }
     }
     /// Comandos recebidos, na ordem.
     var log: [String] {
@@ -177,6 +184,7 @@ final class SimulatedELM327Transport: OBDTransport, @unchecked Sendable {
             return frame("?", command: command)
         }
         guard _ecu.ignitionOn else { return frame("UNABLE TO CONNECT", command: command) }
+        if _sessionDown { return frame("NO DATA", command: command) }
         if let forced = forcedProtocol, forced != _ecu.protocolCode {
             return frame("UNABLE TO CONNECT", command: command)
         }
@@ -201,6 +209,7 @@ final class SimulatedELM327Transport: OBDTransport, @unchecked Sendable {
         case "E1": echo = true; return "OK"
         case "S0": spaces = false; return "OK"
         case "S1": spaces = true; return "OK"
+        case "PC": _sessionDown = false; searched = false; return "OK"
         case "DPN": return (forcedProtocol == nil ? "A" : "") + String(_ecu.protocolCode)
         case "RV": return "12.4V"
         default:

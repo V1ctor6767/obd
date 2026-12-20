@@ -310,6 +310,72 @@ final class OBDServiceTests: XCTestCase {
         XCTAssertEqual(results, [.available(.number(850)), .available(.number(83)), .available(.number(35))])
     }
 
+    // MARK: Sessão com a ECU perdida (adaptador continua conectado)
+
+    func testECUSessionLossIsDetectedAndRecovered() async throws {
+        let (service, transport, _) = try await connected()
+        transport.sessionDown = true
+        for _ in 0..<3 {
+            let rpm = await service.readPID(0x0C)
+            XCTAssertEqual(rpm, .noResponse)
+        }
+        let failures = await service.consecutiveFailures
+        XCTAssertEqual(failures, 3)
+
+        let ok = await service.reestablishECULink()
+        XCTAssertTrue(ok)
+        XCTAssertTrue(transport.log.contains("ATPC"))
+        let after = await service.consecutiveFailures
+        XCTAssertEqual(after, 0)
+        let rpm = await service.readPID(0x0C)
+        XCTAssertEqual(rpm, .available(.number(850)))
+        let proto = await service.obdProtocol
+        XCTAssertEqual(proto, .kwpFast)
+    }
+
+    func testRecoveryFailsWhileIgnitionOffThenSucceedsWithSlowTiming() async throws {
+        let (service, transport, _) = try await connected()
+        var ecu = transport.ecu
+        ecu.ignitionOn = false
+        transport.ecu = ecu
+
+        let silent = await service.readPID(0x0C)
+        XCTAssertEqual(silent, .noResponse, "ECU calada com adaptador vivo é 'sem resposta', não 'inválida'")
+        let first = await service.reestablishECULink()
+        XCTAssertFalse(first)
+
+        ecu.ignitionOn = true
+        transport.ecu = ecu
+        let second = await service.reestablishECULink()
+        XCTAssertTrue(second)
+        let slow = await service.slowTiming
+        XCTAssertTrue(slow, "a segunda tentativa seguida usa temporização conservadora")
+        XCTAssertTrue(transport.log.contains("ATAT0"))
+        XCTAssertTrue(transport.log.contains("ATST64"))
+        let rpm = await service.readPID(0x0C)
+        XCTAssertEqual(rpm, .available(.number(850)))
+    }
+
+    func testSlowTimingOnConnect() async throws {
+        let transport = SimulatedELM327Transport()
+        let service = OBDService(transport: transport, configuration: fastConfig())
+        _ = try await service.connect(slowTiming: true)
+        XCTAssertTrue(transport.log.contains("ATST64"))
+        XCTAssertFalse(transport.log.contains("ATAT1"))
+    }
+
+    func testTrafficLogKeepsRawExchanges() async throws {
+        let (service, transport, _) = try await connected()
+        _ = await service.readPID(0x0C)
+        transport.silent = true
+        _ = await service.readPID(0x05)
+        let log = await service.trafficLog()
+        XCTAssertEqual(log.first?.command, "ATZ")
+        XCTAssertTrue(log.contains { $0.command == "010C" && $0.response.contains("410C0D48") })
+        XCTAssertEqual(log.last?.command, "0105")
+        XCTAssertTrue(log.last?.response.hasPrefix("‹") ?? false)
+    }
+
     func testLinkQuality() {
         var stats = LinkStats()
         XCTAssertEqual(stats.quality, .unknown)

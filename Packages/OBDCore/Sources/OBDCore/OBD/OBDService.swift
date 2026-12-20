@@ -53,6 +53,12 @@ public actor OBDService {
     public private(set) var obdProtocol: OBDProtocol = .unknown
     private var capabilitiesKnown = false
 
+    /// Leituras seguidas sem resposta da ECU. Zera a cada leitura bem-sucedida.
+    public private(set) var consecutiveFailures = 0
+    /// Temporização conservadora (ATAT0 + ATST64): mais lenta, porém tolerante a centrais lentas.
+    public private(set) var slowTiming = false
+    private var recoveryAttempts = 0
+
     public init(transport: OBDTransport, configuration: ELM327Client.Configuration = ELM327Client.Configuration()) {
         self.transport = transport
         self.elm = ELM327Client(transport: transport, configuration: configuration)
@@ -66,13 +72,17 @@ public actor OBDService {
         await elm.stats
     }
 
+    public func trafficLog() async -> [TrafficEntry] {
+        await elm.trafficLog()
+    }
+
     public func disconnect() async {
         await elm.close()
     }
 
     // MARK: - Conexão
 
-    public func connect(tryManualProtocols: Bool = true,
+    public func connect(tryManualProtocols: Bool = true, slowTiming: Bool = false,
                         progress: (@Sendable (Stage) -> Void)? = nil) async throws -> ConnectionInfo {
         progress?(.openingTransport)
         try await elm.open()
@@ -90,9 +100,8 @@ public actor OBDService {
 
             progress?(.configuringAdapter)
             // Eco, quebras de linha, espaços e cabeçalhos desligados; temporização adaptativa.
-            for command in ["ATE0", "ATL0", "ATS0", "ATH0", "ATAT1"] {
-                try await configure(command)
-            }
+            self.slowTiming = slowTiming
+            try await configureAdapter()
 
             let (firstBitmap, auto) = try await findProtocol(tryManual: tryManualProtocols, progress: progress)
 
@@ -109,6 +118,57 @@ public actor OBDService {
             await elm.close()
             throw error
         }
+    }
+
+    private func configureAdapter() async throws {
+        for command in ["ATE0", "ATL0", "ATS0", "ATH0"] {
+            try await configure(command)
+        }
+        if slowTiming {
+            // Sem temporização adaptativa e com espera de 400 ms por resposta.
+            try await configure("ATAT0")
+            try await configure("ATST64")
+        } else {
+            try await configure("ATAT1")
+        }
+    }
+
+    /// Restabelece a sessão com a ECU sem derrubar a conexão com o adaptador.
+    ///
+    /// Necessário quando a ECU para de responder com o adaptador ainda conectado —
+    /// por exemplo após a partida do motor (a queda de tensão encerra a sessão na
+    /// linha K) ou após desligar e religar a ignição. Também cobre o caso de o
+    /// próprio adaptador ter reiniciado e voltado à configuração de fábrica.
+    public func reestablishECULink() async -> Bool {
+        recoveryAttempts += 1
+        // A partir da segunda tentativa seguida, passa à temporização conservadora.
+        if recoveryAttempts >= 2 { slowTiming = true }
+        do {
+            try await configure("ATPC")
+            try await configureAdapter()
+            if obdProtocol != .unknown {
+                try await configure("ATSP" + obdProtocol.elmCode)
+                if (try? await request(mode: 0x01, pid: 0x00, timeout: 15)) != nil {
+                    return recovered()
+                }
+                guard await elm.isConnected else { return false }
+            }
+            try await configure("ATSP0")
+            guard (try? await request(mode: 0x01, pid: 0x00, timeout: 25)) != nil else { return false }
+            if let lines = try? await elm.send("ATDPN", timeout: 3) {
+                let found = OBDProtocol.fromELM(lines.joined())
+                if found != .unknown { obdProtocol = found }
+            }
+            return recovered()
+        } catch {
+            return false
+        }
+    }
+
+    private func recovered() -> Bool {
+        consecutiveFailures = 0
+        recoveryAttempts = 0
+        return true
     }
 
     /// Comandos de configuração: alguns clones não aceitam todos, então "?" e
@@ -210,10 +270,15 @@ public actor OBDService {
         do {
             let messages = try await request(mode: 0x01, pid: pid)
             guard let value = definition.decode(Array(messages[0].dropFirst(2))) else { return .invalid }
+            consecutiveFailures = 0
             return .available(value)
         } catch let error as OBDError {
             switch error {
-            case .noData, .timeout, .negativeResponse: return .noResponse
+            case .noData, .timeout, .unableToConnect, .adapterError:
+                // O adaptador está vivo, mas a ECU não respondeu (ou o barramento caiu).
+                consecutiveFailures += 1
+                return .noResponse
+            case .negativeResponse: return .noResponse
             case .connectionLost, .notConnected: return .connectionLost
             default: return .invalid
             }

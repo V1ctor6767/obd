@@ -45,6 +45,16 @@ public struct LinkStats: Sendable, Equatable {
     }
 }
 
+/// Uma troca com o adaptador: o comando enviado e o texto bruto recebido.
+public struct TrafficEntry: Sendable, Identifiable, Equatable {
+    public let id: Int
+    public let time: Date
+    public let command: String
+    /// Resposta bruta do adaptador, ou a descrição da falha entre ‹ ›.
+    public let response: String
+    public let duration: TimeInterval
+}
+
 /// Envia comandos a um adaptador compatível com ELM327 e devolve as linhas da resposta.
 ///
 /// Garante um comando por vez, intervalo mínimo entre comandos (para não sobrecarregar
@@ -74,6 +84,22 @@ public actor ELM327Client {
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
     public private(set) var stats = LinkStats()
+
+    private var traffic: [TrafficEntry] = []
+    private var trafficCounter = 0
+    private static let trafficLimit = 400
+
+    /// Últimas trocas com o adaptador, da mais antiga para a mais recente.
+    public func trafficLog() -> [TrafficEntry] { traffic }
+
+    private func record(_ command: String, _ response: String, since started: Date) {
+        trafficCounter += 1
+        traffic.append(TrafficEntry(id: trafficCounter, time: started, command: command,
+                                    response: response, duration: Date().timeIntervalSince(started)))
+        if traffic.count > Self.trafficLimit {
+            traffic.removeFirst(traffic.count - Self.trafficLimit)
+        }
+    }
 
     public init(transport: OBDTransport, configuration: Configuration = Configuration()) {
         self.transport = transport
@@ -137,15 +163,18 @@ public actor ELM327Client {
             let lines = try await awaitPrompt(timeout: timeout ?? config.defaultTimeout)
             lastCommandEnd = Date()
             stats.record(roundTrip: lastCommandEnd.timeIntervalSince(started))
+            record(command, lines.joined(separator: " ⏎ "), since: started)
             let key = Self.compact(command)
             // Remove o eco do comando (presente enquanto ATE0 não foi aplicado).
             return lines.filter { Self.compact($0) != key }
         } catch let error as OBDError {
             lastCommandEnd = Date()
             if error == .timeout { stats.timeouts += 1 }
+            record(command, error == .timeout ? "‹sem resposta do adaptador›" : "‹\(error.localizedDescription)›", since: started)
             throw error
         } catch {
             lastCommandEnd = Date()
+            record(command, "‹\(error.localizedDescription)›", since: started)
             throw OBDError.transport(error.localizedDescription)
         }
     }

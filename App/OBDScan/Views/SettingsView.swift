@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.autoReconnect) private var autoReconnect = true
     @AppStorage(Prefs.keepAwake) private var keepAwake = true
     @AppStorage(Prefs.commandGapMs) private var commandGapMs = Prefs.defaultCommandGapMs
+    @AppStorage(Prefs.slowTiming) private var slowTiming = false
 
     var body: some View {
         NavigationStack {
@@ -116,10 +117,16 @@ struct SettingsView: View {
             Stepper(value: $commandGapMs, in: 20...500, step: 20) {
                 InfoRow(label: "Pausa entre consultas", value: "\(commandGapMs) ms")
             }
+            Toggle("Temporização lenta (centrais lentas)", isOn: $slowTiming)
+            NavigationLink {
+                CommunicationLogView()
+            } label: {
+                Label("Registro da comunicação", systemImage: "list.bullet.rectangle")
+            }
         } header: {
             Text("Conexão")
         } footer: {
-            Text("Aumente a pausa se aparecerem muitos sensores \"Sem resposta\" ou se a qualidade da conexão estiver ruim. A alteração vale a partir da próxima conexão.")
+            Text("Aumente a pausa ou ative a temporização lenta se aparecerem muitos sensores \"Sem resposta\". O app também passa sozinho à temporização lenta quando precisa restabelecer a comunicação mais de uma vez. As alterações valem a partir da próxima conexão.")
         }
     }
 }

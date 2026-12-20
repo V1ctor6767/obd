@@ -10,6 +10,7 @@ enum Prefs {
     static let commandGapMs = "commandGapMs"
     static let wifiHost = "wifiHost"
     static let wifiPort = "wifiPort"
+    static let slowTiming = "slowTiming"
     static let defaultCommandGapMs = 60
     static let defaultWifiHost = "192.168.0.10"
     static let defaultWifiPort = 35000
@@ -52,14 +53,35 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Situação da conversa com a ECU, independente da conexão com o adaptador.
+    enum ECUState: Equatable {
+        case unknown, responding, recovering, silent
+
+        var label: String {
+            switch self {
+            case .unknown: return "—"
+            case .responding: return "Respondendo"
+            case .recovering: return "Sem resposta — restabelecendo a comunicação…"
+            case .silent: return "Sem resposta"
+            }
+        }
+    }
+
     // Conexão
+    @Published private(set) var ecuState: ECUState = .unknown
+    @Published private(set) var vehiclePhoto: UIImage?
     @Published private(set) var link: Link = .disconnected
     @Published private(set) var info: OBDService.ConnectionInfo?
     @Published private(set) var stats = LinkStats()
     @Published private(set) var adapterVoltage: Double?
 
     // Veículos
-    @Published var vehicle: VehicleProfile = .corsaClassic2014() { didSet { persistVehicles() } }
+    @Published var vehicle: VehicleProfile = .corsaClassic2014() {
+        didSet {
+            persistVehicles()
+            if oldValue.id != vehicle.id { loadVehiclePhoto() }
+        }
+    }
     @Published private(set) var vehicles: [VehicleProfile] = []
 
     // Sensores
@@ -85,6 +107,7 @@ final class AppModel: ObservableObject {
     private var keepAwake: Bool { UserDefaults.standard.object(forKey: Prefs.keepAwake) as? Bool ?? true }
     /// Pausa entre comandos, em milissegundos. Valores maiores aliviam adaptadores lentos.
     private var commandGapMs: Int { UserDefaults.standard.object(forKey: Prefs.commandGapMs) as? Int ?? Prefs.defaultCommandGapMs }
+    private var slowTiming: Bool { UserDefaults.standard.bool(forKey: Prefs.slowTiming) }
 
     let ble = BLEManager()
 
@@ -96,6 +119,9 @@ final class AppModel: ObservableObject {
     private static let maxSamples = 600
 
     private var service: OBDService?
+    /// Último serviço usado; mantido após a queda para consultar o registro da comunicação.
+    private var logSource: OBDService?
+    private var baseDirectory: URL?
     private var store: HistoryStore?
     private var pollTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
@@ -119,7 +145,10 @@ final class AppModel: ObservableObject {
             selectedPIDs = Self.defaultSelection
         }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        store = try? HistoryStore(directory: base.appendingPathComponent("OBDScan", isDirectory: true))
+        let directory = base.appendingPathComponent("OBDScan", isDirectory: true)
+        baseDirectory = directory
+        store = try? HistoryStore(directory: directory)
+        defer { loadVehiclePhoto() }
         guard let store else { return }
         let saved = await store.loadVehicles()
         if saved.isEmpty {
@@ -148,6 +177,43 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(vehicle.id.uuidString, forKey: "activeVehicle")
         let snapshot = vehicles
         Task { try? await store?.saveVehicles(snapshot) }
+    }
+
+    // MARK: - Foto do veículo
+
+    private func photoURL(for id: UUID) -> URL? {
+        baseDirectory?.appendingPathComponent("fotos", isDirectory: true).appendingPathComponent(id.uuidString + ".jpg")
+    }
+
+    private func loadVehiclePhoto() {
+        guard let url = photoURL(for: vehicle.id), let data = try? Data(contentsOf: url) else {
+            vehiclePhoto = nil
+            return
+        }
+        vehiclePhoto = UIImage(data: data)
+    }
+
+    /// Guarda a foto escolhida pelo usuário para o veículo ativo (só neste aparelho).
+    func setVehiclePhoto(_ data: Data) {
+        guard let image = UIImage(data: data), let url = photoURL(for: vehicle.id) else { return }
+        // Reduz para um tamanho suficiente para a tela inicial.
+        let maxSide: CGFloat = 1400
+        let scale = min(1, maxSide / max(image.size.width, image.size.height))
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let jpeg = resized.jpegData(compressionQuality: 0.85) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? jpeg.write(to: url, options: .atomic)
+        vehiclePhoto = resized
+    }
+
+    func removeVehiclePhoto() {
+        if let url = photoURL(for: vehicle.id) { try? FileManager.default.removeItem(at: url) }
+        vehiclePhoto = nil
     }
 
     func addVehicle() {
@@ -189,6 +255,7 @@ final class AppModel: ObservableObject {
         await current?.disconnect()
         info = nil
         link = .disconnected
+        ecuState = .unknown
         markReadingsLost()
         updateIdleTimer()
     }
@@ -215,7 +282,7 @@ final class AppModel: ObservableObject {
             }
         }
         do {
-            let result = try await candidate.connect { [weak self] stage in
+            let result = try await candidate.connect(slowTiming: slowTiming) { [weak self] stage in
                 Task { @MainActor [weak self] in self?.stageChanged(stage) }
             }
             guard !userDisconnected else {
@@ -223,8 +290,10 @@ final class AppModel: ObservableObject {
                 return false
             }
             service = candidate
+            logSource = candidate
             info = result
             link = .connected
+            ecuState = .responding
             readings = [:]
             series = [:]
             dtcs = [:]
@@ -238,9 +307,15 @@ final class AppModel: ObservableObject {
             Task { await self.readIdentification(candidate) }
             return true
         } catch {
+            logSource = candidate
             link = .failed(Self.message(error))
             return false
         }
+    }
+
+    /// Trocas brutas com o adaptador na conexão atual (ou na última), para diagnóstico.
+    func trafficLog() async -> [TrafficEntry] {
+        await logSource?.trafficLog() ?? []
     }
 
     private func stageChanged(_ stage: OBDService.Stage) {
@@ -254,6 +329,7 @@ final class AppModel: ObservableObject {
         pollTask?.cancel()
         pollTask = nil
         service = nil
+        ecuState = .unknown
         markReadingsLost()
         updateIdleTimer()
         guard autoReconnect, !userDisconnected, let endpoint = lastEndpoint else {
@@ -319,6 +395,23 @@ final class AppModel: ObservableObject {
                     self.apply(status, to: pid)
                     if status == .connectionLost { return }
                 }
+                if !pids.isEmpty {
+                    let failures = await service.consecutiveFailures
+                    if failures == 0 {
+                        self.ecuState = .responding
+                    } else if failures >= min(pids.count, 5) {
+                        // O adaptador responde, mas a ECU não: a sessão caiu (partida do motor,
+                        // ignição desligada e religada...). Reabre o protocolo sem desconectar.
+                        self.ecuState = .recovering
+                        let recovered = await service.reestablishECULink()
+                        if Task.isCancelled { return }
+                        guard self.service === service else { return }
+                        self.ecuState = recovered ? .responding : .silent
+                        if !recovered {
+                            try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        }
+                    }
+                }
                 cycle += 1
                 if cycle % 15 == 0 {
                     self.adapterVoltage = await service.readAdapterVoltage() ?? self.adapterVoltage
@@ -378,6 +471,9 @@ final class AppModel: ObservableObject {
             monitors = try await service.readMonitors()
             freezeFrame = try await service.readFreezeFrame()
             freezeFrameChecked = true
+            if ecuState != .responding, dtcs.values.allSatisfy({ !$0.ecuResponded }) {
+                faultMessage = "A ECU não está respondendo no momento. Confira se a ignição está ligada e aguarde o app restabelecer a comunicação antes de ler novamente."
+            }
         } catch {
             faultMessage = Self.message(error)
         }

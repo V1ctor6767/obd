@@ -31,6 +31,16 @@ struct SensorsView: View {
                         .foregroundStyle(.red)
                 }
             }
+            if model.link.isConnected, model.ecuState == .recovering || model.ecuState == .silent {
+                Section {
+                    Label(model.ecuState == .recovering
+                          ? "A ECU parou de responder. Restabelecendo a comunicação…"
+                          : "A ECU não está respondendo. Confira se a ignição está ligada; o app continua tentando.",
+                          systemImage: "exclamationmark.arrow.triangle.2.circlepath")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+            }
             ForEach(PIDCategory.allCases, id: \.self) { category in
                 let items = supported.filter { $0.category == category }
                 if !items.isEmpty {
