@@ -112,7 +112,7 @@ final class AppModel: ObservableObject {
     let ble = BLEManager()
 
     /// Sensores sempre consultados para o painel inicial, quando suportados.
-    static let dashboardPIDs: [UInt8] = [PID.rpm, PID.coolantTemp, PID.speed, PID.moduleVoltage]
+    static let dashboardPIDs: [UInt8] = [PID.rpm, PID.coolantTemp, PID.speed, PID.moduleVoltage, PID.fuelLevel]
     static let defaultSelection: Set<UInt8> = [PID.rpm, PID.coolantTemp, PID.speed, PID.moduleVoltage, PID.engineLoad,
                                                PID.throttle, PID.intakePressure, PID.intakeTemp, PID.timingAdvance,
                                                PID.shortTrimB1, PID.longTrimB1, PID.fuelSystemStatus, PID.o2B1S1]
@@ -411,6 +411,11 @@ final class AppModel: ObservableObject {
                             try? await Task.sleep(nanoseconds: 3_000_000_000)
                         }
                     }
+                }
+                // Luz de injeção e monitores (PID 01), para o painel acompanhar o veículo.
+                if cycle % 5 == 0, self.ecuState == .responding,
+                   let status = try? await service.readMonitors() {
+                    self.monitors = status
                 }
                 cycle += 1
                 if cycle % 15 == 0 {

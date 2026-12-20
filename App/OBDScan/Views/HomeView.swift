@@ -8,6 +8,7 @@ struct HomeView: View {
     @State private var showSettings = false
     @State private var showPhotoPicker = false
     @State private var pickedPhoto: PhotosPickerItem?
+    @StateObject private var carScene = CarScene()
 
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
@@ -17,15 +18,7 @@ struct HomeView: View {
                 VStack(spacing: 14) {
                     hero
                     ecuBanner
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        GaugeTile(title: "Rotação", symbol: "gauge.high", unit: "rpm", status: model.status(for: PID.rpm),
-                                  range: 0...7000, digits: 0, tint: .blue)
-                        GaugeTile(title: "Temp. do motor", symbol: "thermometer.medium", unit: "°C", status: model.status(for: PID.coolantTemp),
-                                  range: 0...130, digits: 0, tint: .orange)
-                        GaugeTile(title: "Velocidade", symbol: "speedometer", unit: "km/h", status: model.status(for: PID.speed),
-                                  range: 0...200, digits: 0, tint: .green)
-                        voltageTile
-                    }
+                    ClusterPanel()
                     connectionCard
                     faultsCard
                     Text(limitationsText)
@@ -47,6 +40,8 @@ struct HomeView: View {
             .sheet(isPresented: $showConnect) { ConnectView() }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhoto, matching: .images)
+            .onAppear { updateCarAlert() }
+            .onChange(of: model.panelAlertColor) { _ in updateCarAlert() }
             .onChange(of: pickedPhoto) { item in
                 guard let item else { return }
                 Task {
@@ -59,6 +54,11 @@ struct HomeView: View {
         }
     }
 
+    /// Acende o capô do carro 3D na cor do alerta mais grave do painel.
+    private func updateCarAlert() {
+        carScene.setAlert(model.panelAlertColor.map { UIColor($0) })
+    }
+
     // MARK: - Destaque com a imagem do veículo
 
     private var hero: some View {
@@ -67,14 +67,7 @@ struct HomeView: View {
                 if let photo = model.vehiclePhoto {
                     Color.clear.overlay(Image(uiImage: photo).resizable().scaledToFill())
                 } else {
-                    ZStack {
-                        LinearGradient(colors: [Color(red: 0.12, green: 0.20, blue: 0.38), Color(red: 0.04, green: 0.07, blue: 0.15)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
-                        CarIllustration()
-                            .padding(.horizontal, 30)
-                            .padding(.top, 20)
-                            .padding(.bottom, 56)
-                    }
+                    Car3DView(holder: carScene)
                 }
             }
             .frame(maxWidth: .infinity)

@@ -8,6 +8,7 @@ struct OBDScanApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .tint(Color(red: 0.21, green: 0.78, blue: 1.0))
                 .task { await model.bootstrap() }
         }
     }

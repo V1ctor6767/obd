@@ -85,6 +85,19 @@ Situações exibidas: Disponível, Não suportado, Sem resposta, Resposta invál
 
 O consumo é uma **estimativa** (por MAF, ou por MAP + rotação + temperatura do ar com eficiência volumétrica presumida de 80%) e só é calculado depois que o usuário informa o combustível no tanque. As premissas aparecem junto do valor.
 
+## Painel de instrumentos
+
+A tela inicial traz um painel com conta-giros, velocímetro, temperatura, combustível (se a ECU informar), tensão, os demais sensores acompanhados e uma fileira de luzes de advertência. Cada luz tem origem declarada:
+
+| Luz | Origem |
+|---|---|
+| Injeção (MIL) | Informada pela ECU (PID 01), relida a cada poucos segundos — acompanha a luz do carro |
+| Códigos | Resultado da última leitura de falhas feita na sessão |
+| Temperatura, Bateria, Combustível, Comunicação | Alertas calculados pelo app sobre os dados lidos (limites genéricos) |
+| Óleo, ABS, Airbag, Freio | **Sem acesso pelo OBD2 genérico.** Ficam sempre apagadas e marcadas como "sem acesso", mesmo que acendam no carro |
+
+O carro 3D do topo é um modelo genérico montado com formas simples (SceneKit); o capô acende na cor do alerta mais grave. O usuário pode trocá-lo por uma foto do próprio veículo.
+
 ## Outros serviços
 
 | Serviço | Função |
@@ -109,7 +122,7 @@ Fora do alcance desta versão (dependem de comandos proprietários da GM, não d
 - Leitura em segundo plano (com a tela bloqueada)
 - Serviço 06 (resultados de testes dos monitores) e serviço 05
 - Mais de uma ECU respondendo em multi-frame simultâneo no CAN
-- Ícone do app e tela de abertura personalizados
+- Tela de abertura personalizada
 
 ## Testes
 
