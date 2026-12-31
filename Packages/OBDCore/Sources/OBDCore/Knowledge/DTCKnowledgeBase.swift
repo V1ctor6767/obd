@@ -229,6 +229,21 @@ public enum DTCKnowledgeBase {
                                     causes: ["Relé do eletroventilador com defeito", "Fusível queimado", "Falha no chicote", "Motor do eletroventilador com defeito"],
                                     components: ["Relé e fusível do eletroventilador", "Eletroventilador", "Chicote"],
                                     checks: ["Verificar fusível e relé.", "Acompanhar a temperatura do motor: sem eletroventilador o motor pode superaquecer em trânsito lento."])))
+        // Sensor de nível de combustível (boia do tanque)
+        for (code, description) in [("P0460", "Circuito do sensor de nível de combustível"),
+                                    ("P0461", "Sensor de nível de combustível — faixa ou desempenho"),
+                                    ("P0462", "Circuito do sensor de nível de combustível — sinal baixo"),
+                                    ("P0463", "Circuito do sensor de nível de combustível — sinal alto"),
+                                    ("P0464", "Circuito do sensor de nível de combustível — sinal intermitente")] {
+            list.append((code, Entry(description: description, system: "Combustível — sensor de nível (boia do tanque)", severity: .low,
+                                     causes: ["Boia do tanque com trilha resistiva gasta ou travada", "Fio de sinal ou massa do sensor rompido, em curto ou com mau contato",
+                                              "Conector da bomba/boia oxidado", "Falha no circuito do marcador no painel"],
+                                     components: ["Sensor de nível (boia), integrado ao conjunto da bomba de combustível", "Chicote e conector do tanque", "Marcador de combustível no painel"],
+                                     checks: ["Comparar o nível lido em tempo real (PID 2F), quando a ECU o fornece, com o marcador do painel e com a quantidade real no tanque.",
+                                              wiring,
+                                              "Medir a resistência da boia e verificar se varia de forma contínua com o nível."])))
+        }
+
         // Eletroventiladores (circuitos de controle)
         for (code, fan, level) in [("P0691", 1, "baixo"), ("P0692", 1, "alto"), ("P0693", 2, "baixo"),
                                    ("P0694", 2, "alto"), ("P0695", 3, "baixo"), ("P0696", 3, "alto")] {

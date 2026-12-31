@@ -202,6 +202,89 @@ final class KnowledgeBaseTests: XCTestCase {
     }
 }
 
+final class TripRecorderTests: XCTestCase {
+
+    private let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    func testConstantSpeedDistanceAndAverages() throws {
+        var recorder = TripRecorder(start: start)
+        for second in 0...60 {
+            recorder.addSpeed(60, engineRunning: true, at: start.addingTimeInterval(Double(second)))
+        }
+        XCTAssertEqual(recorder.stats.distanceKm, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(recorder.stats.movingSeconds, 60, accuracy: 0.0001)
+        XCTAssertEqual(recorder.stats.idleSeconds, 0)
+        XCTAssertEqual(recorder.stats.maxSpeed, 60)
+        XCTAssertEqual(try XCTUnwrap(recorder.stats.averageSpeed), 60, accuracy: 0.001)
+    }
+
+    func testIdleCountsOnlyWithEngineRunning() throws {
+        var recorder = TripRecorder(start: start)
+        for second in 0...30 {
+            recorder.addSpeed(0, engineRunning: true, at: start.addingTimeInterval(Double(second)))
+        }
+        for second in 31...60 {
+            recorder.addSpeed(0, engineRunning: false, at: start.addingTimeInterval(Double(second)))
+        }
+        XCTAssertEqual(recorder.stats.idleSeconds, 30, accuracy: 0.0001)
+        XCTAssertEqual(recorder.stats.distanceKm, 0)
+        XCTAssertNil(recorder.stats.movingAverageSpeed)
+    }
+
+    func testOverallAverageIncludesIdleTime() throws {
+        var recorder = TripRecorder(start: start)
+        for second in 0...60 {
+            recorder.addSpeed(second <= 30 ? 0 : 80, engineRunning: true, at: start.addingTimeInterval(Double(second)))
+        }
+        let stats = recorder.stats
+        XCTAssertLessThan(try XCTUnwrap(stats.averageSpeed), try XCTUnwrap(stats.movingAverageSpeed))
+        XCTAssertEqual(stats.elapsedSeconds, 60, accuracy: 0.0001)
+    }
+
+    func testCommunicationGapIsNotCounted() {
+        var recorder = TripRecorder(start: start)
+        recorder.addSpeed(100, engineRunning: true, at: start)
+        recorder.addSpeed(100, engineRunning: true, at: start.addingTimeInterval(1))
+        // 10 minutos sem leitura: o trecho não pode ser inventado.
+        recorder.addSpeed(100, engineRunning: true, at: start.addingTimeInterval(601))
+        recorder.addSpeed(100, engineRunning: true, at: start.addingTimeInterval(602))
+        XCTAssertEqual(recorder.stats.movingSeconds, 2, accuracy: 0.0001)
+        XCTAssertEqual(recorder.stats.distanceKm, 100.0 * 2 / 3600, accuracy: 0.0001)
+    }
+
+    func testFuelIntegrationAndConsumption() throws {
+        var recorder = TripRecorder(start: start)
+        XCTAssertNil(recorder.stats.fuelLiters, "sem estimativa não há combustível")
+        for second in 0...600 {
+            let time = start.addingTimeInterval(Double(second))
+            recorder.addSpeed(72, engineRunning: true, at: time)
+            recorder.addFuelRate(6, at: time)
+        }
+        XCTAssertEqual(try XCTUnwrap(recorder.stats.fuelLiters), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(recorder.stats.distanceKm, 12.0, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(recorder.stats.kmPerLiter), 12.0, accuracy: 0.001)
+    }
+
+    func testConsumptionNeedsEnoughData() {
+        var recorder = TripRecorder(start: start)
+        recorder.addSpeed(50, engineRunning: true, at: start)
+        recorder.addFuelRate(5, at: start)
+        recorder.addSpeed(50, engineRunning: true, at: start.addingTimeInterval(1))
+        recorder.addFuelRate(5, at: start.addingTimeInterval(1))
+        XCTAssertNil(recorder.stats.kmPerLiter)
+        XCTAssertFalse(recorder.stats.isMeaningful)
+    }
+
+    func testFuelLevelStartAndEnd() {
+        var recorder = TripRecorder(start: start)
+        recorder.addFuelLevel(62)
+        recorder.addFuelLevel(61)
+        recorder.addFuelLevel(58)
+        XCTAssertEqual(recorder.stats.fuelLevelStart, 62)
+        XCTAssertEqual(recorder.stats.fuelLevelEnd, 58)
+    }
+}
+
 final class FuelEstimatorTests: XCTestCase {
 
     func testNoEstimateWithoutFuelKind() {
@@ -277,6 +360,37 @@ final class HistoryAndReportTests: XCTestCase {
         try await reopened.delete(id: older.id)
         let remaining = await reopened.loadRecords()
         XCTAssertEqual(remaining.map { $0.id }, [newer.id])
+    }
+
+    func testTripsRoundTrip() async throws {
+        let store = try HistoryStore(directory: directory)
+        var first = TripStats(startedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        first.distanceKm = 12.5
+        first.movingSeconds = 900
+        first.fuelLiters = 1.1
+        var second = TripStats(startedAt: Date(timeIntervalSince1970: 1_700_100_000))
+        second.distanceKm = 3
+        let vehicle = VehicleProfile.corsaClassic2014()
+        let older = TripRecord(vehicleID: vehicle.id, vehicleTitle: vehicle.title, stats: first, fuelAssumptions: ["premissa"])
+        let newer = TripRecord(vehicleID: vehicle.id, vehicleTitle: vehicle.title, stats: second, fuelAssumptions: [])
+        try await store.saveTrip(older)
+        try await store.saveTrip(newer)
+        let loaded = await store.loadTrips()
+        XCTAssertEqual(loaded, [newer, older])
+        try await store.deleteTrip(id: newer.id)
+        let remaining = await store.loadTrips()
+        XCTAssertEqual(remaining, [older])
+        // Diagnósticos e viagens ficam em pastas separadas.
+        let records = await store.loadRecords()
+        XCTAssertTrue(records.isEmpty)
+    }
+
+    func testFuelLevelCodes() {
+        for code in ["P0460", "P0461", "P0462", "P0463", "P0464"] {
+            let info = DTCKnowledgeBase.info(for: DTC(code: code))
+            XCTAssertNotNil(info.standardDescription, code)
+            XCTAssertTrue(info.system.contains("boia"), code)
+        }
     }
 
     func testVehiclesRoundTrip() async throws {

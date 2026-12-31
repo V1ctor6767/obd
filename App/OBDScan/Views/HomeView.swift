@@ -18,7 +18,13 @@ struct HomeView: View {
                 VStack(spacing: 14) {
                     hero
                     ecuBanner
+                    if model.info == nil {
+                        GettingStartedCard { showConnect = true }
+                    }
                     ClusterPanel()
+                    if let trip = model.trip {
+                        TripCard(stats: trip, isLive: true)
+                    }
                     connectionCard
                     faultsCard
                     Text(limitationsText)

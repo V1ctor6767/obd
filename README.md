@@ -98,6 +98,15 @@ A tela inicial traz um painel com conta-giros, velocímetro, temperatura, combus
 
 O carro 3D do topo é um modelo genérico montado com formas simples (SceneKit); o capô acende na cor do alerta mais grave. O usuário pode trocá-lo por uma foto do próprio veículo.
 
+## Computador de bordo
+
+Enquanto o app está conectado, a viagem é registrada: distância, tempo de motor ligado, tempo em movimento, velocidade média (geral e em movimento), velocidade máxima, combustível e consumo estimados, e nível do tanque no início e no fim (se a ECU fornecer o PID 2F). A viagem é salva ao desconectar, ou pelo menu do cartão "Viagem atual", e fica em Histórico > Viagens.
+
+- A distância é a integração da velocidade informada pela ECU — não é o hodômetro.
+- Trechos sem leitura por mais de 5 s (falha de comunicação) não são contados, em vez de estimados.
+- Combustível e consumo dependem da estimativa de vazão (ver PIDs) e exigem que o usuário informe o combustível no tanque.
+- O registro só acontece com o app aberto em primeiro plano.
+
 ## Outros serviços
 
 | Serviço | Função |

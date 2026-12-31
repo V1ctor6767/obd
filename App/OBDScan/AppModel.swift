@@ -101,6 +101,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var analysis: AnalysisReport?
     @Published private(set) var records: [DiagnosticRecord] = []
 
+    // Computador de bordo
+    /// Viagem em andamento; `nil` enquanto não há conexão.
+    @Published private(set) var trip: TripStats?
+    @Published private(set) var trips: [TripRecord] = []
+    private var recorder: TripRecorder?
+    private var tripAssumptions: [String] = []
+
     // Preferências
     // As telas editam estes valores com @AppStorage (mesmas chaves); aqui são apenas lidos.
     private var autoReconnect: Bool { UserDefaults.standard.object(forKey: Prefs.autoReconnect) as? Bool ?? true }
@@ -160,6 +167,7 @@ final class AppModel: ObservableObject {
             vehicle = saved.first { $0.id.uuidString == activeID } ?? saved[0]
         }
         records = await store.loadRecords()
+        trips = await store.loadTrips()
     }
 
     private func saveSelection() {
@@ -245,6 +253,7 @@ final class AppModel: ObservableObject {
     }
 
     func disconnect() async {
+        await finishTrip()
         userDisconnected = true
         reconnectTask?.cancel()
         reconnectTask = nil
@@ -294,6 +303,12 @@ final class AppModel: ObservableObject {
             info = result
             link = .connected
             ecuState = .responding
+            // A viagem continua a mesma numa reconexão automática.
+            if recorder == nil {
+                let started = TripRecorder(start: Date())
+                recorder = started
+                trip = started.stats
+            }
             readings = [:]
             series = [:]
             dtcs = [:]
@@ -431,12 +446,72 @@ final class AppModel: ObservableObject {
     private func apply(_ status: SensorStatus, to pid: UInt8) {
         readings[pid] = status
         guard let number = status.value?.number else { return }
+        updateTrip(pid: pid, value: number)
         var samples = series[pid] ?? []
         samples.append(Sample(time: Date(), value: number))
         if samples.count > Self.maxSamples {
             samples.removeFirst(samples.count - Self.maxSamples)
         }
         series[pid] = samples
+    }
+
+    // MARK: - Computador de bordo
+
+    private func updateTrip(pid: UInt8, value: Double) {
+        guard recorder != nil else { return }
+        let now = Date()
+        if pid == PID.speed {
+            let running = (readings[PID.rpm]?.value?.number ?? 0) > 400
+            recorder?.addSpeed(value, engineRunning: running, at: now)
+            // A vazão estimada acompanha o ritmo das leituras de velocidade.
+            if let estimate = fuelEstimate {
+                recorder?.addFuelRate(running ? estimate.litersPerHour : 0, at: now)
+                tripAssumptions = estimate.assumptions
+            }
+            trip = recorder?.stats
+        } else if pid == PID.fuelLevel {
+            recorder?.addFuelLevel(value)
+        }
+    }
+
+    /// Zera a viagem em andamento sem salvar.
+    func resetTrip() {
+        guard recorder != nil else { return }
+        let fresh = TripRecorder(start: Date())
+        recorder = fresh
+        trip = fresh.stats
+    }
+
+    /// Salva a viagem em andamento no histórico e começa outra.
+    @discardableResult
+    func saveTripAndReset() async -> Bool {
+        guard let stats = recorder?.stats, let store else { return false }
+        let record = TripRecord(vehicleID: vehicle.id, vehicleTitle: vehicle.title, stats: stats, fuelAssumptions: tripAssumptions)
+        do {
+            try await store.saveTrip(record)
+            trips = await store.loadTrips()
+            resetTrip()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Ao desconectar: guarda a viagem se ela tiver dados relevantes e encerra o registro.
+    private func finishTrip() async {
+        if let stats = recorder?.stats, stats.isMeaningful, let store {
+            let record = TripRecord(vehicleID: vehicle.id, vehicleTitle: vehicle.title, stats: stats, fuelAssumptions: tripAssumptions)
+            try? await store.saveTrip(record)
+            trips = await store.loadTrips()
+        }
+        recorder = nil
+        trip = nil
+    }
+
+    func deleteTrip(_ record: TripRecord) async {
+        guard let store else { return }
+        try? await store.deleteTrip(id: record.id)
+        trips = await store.loadTrips()
     }
 
     /// Situação de um sensor para exibição. Antes de conectar não há como saber o suporte.

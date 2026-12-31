@@ -110,6 +110,7 @@ public actor HistoryStore {
 
     private let directory: URL
     private let recordsDirectory: URL
+    private let tripsDirectory: URL
     private let vehiclesFile: URL
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
@@ -117,6 +118,7 @@ public actor HistoryStore {
     public init(directory: URL) throws {
         self.directory = directory
         self.recordsDirectory = directory.appendingPathComponent("diagnosticos", isDirectory: true)
+        self.tripsDirectory = directory.appendingPathComponent("viagens", isDirectory: true)
         self.vehiclesFile = directory.appendingPathComponent("veiculos.json")
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -126,6 +128,7 @@ public actor HistoryStore {
         decoder.dateDecodingStrategy = .iso8601
         self.decoder = decoder
         try FileManager.default.createDirectory(at: recordsDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: tripsDirectory, withIntermediateDirectories: true)
     }
 
     public func loadVehicles() -> [VehicleProfile] {
@@ -157,5 +160,29 @@ public actor HistoryStore {
 
     public func delete(id: UUID) throws {
         try FileManager.default.removeItem(at: file(for: id))
+    }
+
+    // MARK: Viagens
+
+    private func tripFile(for id: UUID) -> URL {
+        tripsDirectory.appendingPathComponent(id.uuidString + ".json")
+    }
+
+    public func saveTrip(_ trip: TripRecord) throws {
+        try encoder.encode(trip).write(to: tripFile(for: trip.id), options: .atomic)
+    }
+
+    /// Viagens salvas, da mais recente para a mais antiga.
+    public func loadTrips() -> [TripRecord] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: tripsDirectory, includingPropertiesForKeys: nil)) ?? []
+        let trips = files.filter { $0.pathExtension == "json" }.compactMap { url -> TripRecord? in
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return try? decoder.decode(TripRecord.self, from: data)
+        }
+        return trips.sorted { $0.stats.startedAt > $1.stats.startedAt }
+    }
+
+    public func deleteTrip(id: UUID) throws {
+        try FileManager.default.removeItem(at: tripFile(for: id))
     }
 }

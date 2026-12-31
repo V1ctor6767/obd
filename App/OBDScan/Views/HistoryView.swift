@@ -3,11 +3,21 @@ import SwiftUI
 
 struct HistoryView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var tab = 0
 
     var body: some View {
         NavigationStack {
-            Group {
-                if model.records.isEmpty {
+            VStack(spacing: 0) {
+                Picker("Tipo", selection: $tab) {
+                    Text("Diagnósticos").tag(0)
+                    Text("Viagens").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                if tab == 1 {
+                    TripsListView()
+                } else if model.records.isEmpty {
                     EmptyState(symbol: "clock.arrow.circlepath", title: "Nenhum diagnóstico salvo",
                                message: "Depois de analisar o veículo, salve o diagnóstico na aba Análise. Tudo fica guardado somente neste iPhone.")
                 } else {
@@ -29,7 +39,9 @@ struct HistoryView: View {
                         }
                     }
                 }
+                Spacer(minLength: 0)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("Histórico")
         }
     }
